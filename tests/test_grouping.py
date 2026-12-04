@@ -92,7 +92,7 @@ class GroupingTests(unittest.TestCase):
         self.assertEqual(get.call_count,2)
         self.assertEqual(len(select_groups(result,5,bestsellers=True)),2)
 
-    def test_default_schedule_polls_for_deals_every_fifteen_minutes(self):
+    def test_local_worker_defaults(self):
         root=pathlib.Path(__file__).resolve().parents[1]
         config=load_config(root/'config.toml')
         self.assertEqual(config['interval_hours'],0.25)
@@ -100,7 +100,6 @@ class GroupingTests(unittest.TestCase):
         self.assertEqual(config['grouping']['items_per_category'],5)
         self.assertEqual(config['monitoring_start_hour'],8)
         self.assertEqual(config['monitoring_end_hour'],22)
-        self.assertIn("cron: '*/15 5-17 * * *'", (root/'.github/workflows/channel.yml').read_text())
 
 
 if __name__ == '__main__':

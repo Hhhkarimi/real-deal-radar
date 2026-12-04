@@ -35,10 +35,10 @@ class ScheduleTests(unittest.TestCase):
                 now = dt.datetime.fromisoformat("2026-10-30T" + utc_time + "+00:00")
                 self.assertEqual(monitoring_allowed(CONFIG, now), expected)
 
-    def test_actual_workflow_crons_cover_only_the_daytime_quarter_hours(self):
+    def test_channel_workflow_runs_once_at_20_tehran(self):
         path = pathlib.Path(__file__).parents[1]/".github/workflows/channel.yml"
         expressions = re.findall(r"cron: '([^']+)'", path.read_text(encoding="utf-8"))
-        self.assertEqual(len(expressions), 3)
+        self.assertEqual(len(expressions), 1)
         for date in ("2026-10-30", "2027-01-01", "2027-07-01"):
             fired = []
             midnight = dt.datetime.fromisoformat(date + "T00:00:00+00:00")
@@ -47,13 +47,11 @@ class ScheduleTests(unittest.TestCase):
                 matches = sum(cron_field(expr.split()[0], now.minute) and cron_field(expr.split()[1], now.hour)
                               for expr in expressions)
                 local = now.astimezone(ZoneInfo("Asia/Tehran"))
-                expected = 8 <= local.hour < 22 and local.minute % 15 == 0
+                expected = local.hour == 20 and local.minute == 0
                 self.assertEqual(matches, int(expected), f"Unexpected schedule at {local}")
                 if matches:
                     fired.append(local)
-            self.assertEqual(len(fired), 56)
-            self.assertEqual(fired[0].strftime("%H:%M"), "08:00")
-            self.assertEqual(fired[-1].strftime("%H:%M"), "21:45")
+            self.assertEqual(len(fired), 1)
 
     def test_late_run_is_skipped_before_source_access(self):
         with patch("dealradar.cli.monitoring_allowed", return_value=False), \

@@ -1,17 +1,15 @@
-name: Deal hunting agent
+name: Daily Digikala Amazing offers
 
 on:
   schedule:
-    # Asia/Tehran is UTC+03:30: poll 08:00..21:45 local, never 22:00..07:59.
-    - cron: '30,45 4 * * *'
-    - cron: '*/15 5-17 * * *'
-    - cron: '0,15 18 * * *'
+    # 16:30 UTC is 20:00 in Tehran.
+    - cron: '30 16 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
         description: 'Preview only; do not publish to Telegram'
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
@@ -22,16 +20,14 @@ concurrency:
 
 jobs:
   report:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      MARKET_FEED_URL: ${{ secrets.MARKET_FEED_URL }}
-      CANDIDATE_FEED_URL: ${{ secrets.CANDIDATE_FEED_URL }}
+      RADAR_DAILY_AMAZING: 'true'
       RADAR_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
-      DEALRADAR_MANUAL_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -51,10 +47,7 @@ jobs:
         run: python scripts/history_store.py restore
       - name: Install package
         run: pip install .
-      - name: Verify Telegram permission without posting
-        if: env.RADAR_DRY_RUN != 'true'
-        run: python -m dealradar.health
-      - name: Hunt Digikala offers with optional Emalls comparison
+      - name: Collect and publish new Digikala Amazing offers
         run: python scripts/actions_run.py
       - name: Persist hunting memory even after a delivery failure
         if: always() && steps.history.outcome == 'success' && env.RADAR_DRY_RUN != 'true'
