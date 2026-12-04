@@ -89,11 +89,19 @@ class DailyAmazingTests(unittest.TestCase):
         self.assertNotIn(b"Product &lt;1&gt;", telegram.call_args.args[0].data)
 
     def test_partial_source_failure_preserves_the_report(self):
-        with patch("dealradar.amazing.fetch", side_effect=[page(product(1)), TimeoutError("page timed out")]):
+        with patch("dealradar.amazing.fetch", side_effect=[
+                page(product(1)), TimeoutError("page timed out"), TimeoutError("page timed out")]):
             report = run_daily(self.config, send=False)
         self.assertEqual(report["amazing_coverage"]["pages_read"], 1)
         self.assertEqual(report["amazing_coverage"]["new"], 1)
         self.assertIn("Digikala Amazing page 2: page timed out", report["errors"])
+
+    def test_a_failed_page_is_retried_after_the_first_pass(self):
+        with patch("dealradar.amazing.fetch", side_effect=[page(product(1)), TimeoutError(), page(product(2))]):
+            report = run_daily(self.config, send=False)
+        self.assertEqual(report["amazing_coverage"]["pages_read"], 2)
+        self.assertEqual(report["amazing_coverage"]["new"], 2)
+        self.assertEqual(report["errors"], [])
 
 
 if __name__ == "__main__":

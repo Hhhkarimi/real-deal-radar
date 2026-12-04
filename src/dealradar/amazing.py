@@ -8,6 +8,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
 from .core import History, UTC, money
@@ -17,6 +18,7 @@ from .showcase import item_key
 from .sources import dk_listing, fetch
 
 FEED_URL = "https://api.digikala.com/amazing/v1/page/0?sort=4&page={page}&no_widgets=1"
+PAGE_ERRORS = (RuntimeError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError)
 
 
 def listing_offer(product, observed_at):
@@ -41,40 +43,68 @@ def listing_offer(product, observed_at):
     ))
 
 
+def read_page(page, deadline, *, attempts=1):
+    page_deadline = min(deadline, time.monotonic() + 15)
+    products, total_pages = dk_listing(json.loads(fetch(
+        FEED_URL.format(page=page), attempts=attempts, deadline=page_deadline,
+    )))
+    return products, total_pages, dt.datetime.now(UTC)
+
+
 def collect_amazing():
     deadline = time.monotonic() + 720
     offers, errors = {}, []
     coverage = dict(pages_expected=None, pages_read=0, cards_read=0)
-    page, total_pages = 1, 1
-    while page <= total_pages:
-        if time.monotonic() >= deadline:
-            errors.append("Digikala collection time budget exhausted; some pages were not read")
-            break
-        try:
-            page_deadline = min(deadline, time.monotonic() + 15)
-            products, reported_pages = dk_listing(json.loads(fetch(FEED_URL.format(page=page), deadline=page_deadline)))
-            if page == 1:
-                if type(reported_pages) is not int or not 0 <= reported_pages <= 1000 or (products and not reported_pages):
-                    raise ValueError("Invalid Amazing page count")
-                total_pages = reported_pages
-                coverage["pages_expected"] = total_pages
-            coverage["pages_read"] += 1
-            coverage["cards_read"] += len(products)
-            observed_at = dt.datetime.now(UTC)
-            for product in products:
-                try:
-                    row = listing_offer(product, observed_at)
-                    if row:
-                        offers.setdefault(row["candidate"]["product_key"], row)
-                except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
-                    errors.append("Digikala Amazing product has invalid listing data")
-        except (RuntimeError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError) as error:
-            errors.append(f"Digikala Amazing page {page}: {error}")
-            if page == 1 or any(f"HTTP {code}" in str(error) for code in (403, 429, 490)):
+
+    def record(products, observed_at):
+        coverage["pages_read"] += 1
+        coverage["cards_read"] += len(products)
+        for product in products:
+            try:
+                row = listing_offer(product, observed_at)
+                if row:
+                    offers.setdefault(row["candidate"]["product_key"], row)
+            except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+                errors.append("Digikala Amazing product has invalid listing data")
+
+    try:
+        products, total_pages, observed_at = read_page(1, deadline, attempts=2)
+        if type(total_pages) is not int or not 0 <= total_pages <= 1000 or (products and not total_pages):
+            raise ValueError("Invalid Amazing page count")
+    except PAGE_ERRORS as error:
+        return [], [f"Digikala Amazing page 1: {error}"], coverage
+    coverage["pages_expected"] = total_pages
+    record(products, observed_at)
+
+    pages = list(range(2, total_pages + 1))
+    failures = {}
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        for _ in range(2):
+            blocked = False
+            for start in range(0, len(pages), 5):
+                batch = {}
+                for page in pages[start:start + 5]:
+                    if time.monotonic() >= deadline:
+                        break
+                    # Space out page requests while allowing slow replies to overlap.
+                    time.sleep(min(1, max(0, deadline - time.monotonic())))
+                    batch[page] = pool.submit(read_page, page, deadline)
+                for page, result in batch.items():
+                    try:
+                        products, _, observed_at = result.result()
+                        record(products, observed_at)
+                        failures.pop(page, None)
+                    except PAGE_ERRORS as error:
+                        failures[page] = error
+                        blocked |= any(f"HTTP {code}" in str(error) for code in (403, 429, 490))
+                if blocked or time.monotonic() >= deadline:
+                    break
+            if blocked or not failures or time.monotonic() >= deadline:
                 break
-        page += 1
-        if page <= total_pages:
-            time.sleep(min(1, max(0, deadline - time.monotonic())))
+            pages = list(failures)
+    errors.extend(f"Digikala Amazing page {page}: {error}" for page, error in failures.items())
+    if time.monotonic() >= deadline and coverage["pages_read"] < total_pages:
+        errors.append("Digikala collection time budget exhausted; some pages were not read")
     return list(offers.values()), errors, coverage
 
 
