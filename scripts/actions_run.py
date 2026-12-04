@@ -16,6 +16,9 @@ def configure(config, env):
     config["database"] = "data/history.sqlite3"
     config["output_dir"] = "output"
     config.setdefault("telegram", {})["enabled"] = True
+    if env.get("RADAR_DAILY_AMAZING") == "true":
+        config["daily_amazing"] = True
+        return config, dry
     manual_id = env.get("DEALRADAR_MANUAL_RUN_ID", "")
     if manual_id:
         if not re.fullmatch(r"[0-9]+-[0-9]+", manual_id):
@@ -36,7 +39,12 @@ def main():
         config, dry = configure(load_config(Path("config.toml")), os.environ)
     except ValueError:
         raise SystemExit("Configuration invalid: check repository secrets and HTTPS feed URLs") from None
-    row = run_once(config, send=not dry)
+    if config.get("daily_amazing"):
+        from dealradar.amazing import run_daily
+        row = run_daily(config, send=not dry)
+        print("Digikala Amazing coverage: " + json.dumps(row["amazing_coverage"]))
+    else:
+        row = run_once(config, send=not dry)
     print(f"Generated report: {len(row['deals'])} verified deals; {len(row['errors'])} errors; preview={dry}")
     print(f"Advertised offers without market verification: {len(row.get('advertised_offers', []))}")
     print(f"Bestselling products: {len(row.get('bestsellers', []))}")

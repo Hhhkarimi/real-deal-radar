@@ -26,7 +26,10 @@ def write_reports(report, destination, timezone):
     when = dt.datetime.fromisoformat(report["generated_at"]).astimezone(ZoneInfo(timezone)).strftime("%Y-%m-%d %H:%M")
     rows = report["deals"]
     advertised = report.get("advertised_offers", [])
+    daily_amazing = report.get("daily_amazing", False)
     heading = "گزارش کالاهای دیجی‌کالا" if report.get("bestsellers_enabled") else ("گزارش تخفیف‌های دیجی‌کالا" if advertised else "گزارش تخفیف واقعی")
+    if daily_amazing:
+        heading = "شگفت‌انگیزهای جدید دیجی‌کالا"
     if report.get("agent"):
         heading = "شکار فرصت‌های خرید واقعی"
     cards = []
@@ -55,7 +58,19 @@ def write_reports(report, destination, timezone):
         markdown.extend(f"- {q['seller_id']}: {fa_money(q['price_toman'])} تومان — {q['url']} — {q['observed_at']}" for q in row["evidence"])
         markdown.append("")
     empty = '<p>پیشنهاد واجد شرایط پیدا نشد. منابع قیمت یا حداقل صرفه‌جویی را در config.toml بررسی کنید.</p>'
-    if advertised:
+    if daily_amazing:
+        note = "قیمت و درصد تخفیف طبق اعلام دیجی‌کالاست."
+        markdown.extend([note, ""])
+        if not advertised:
+            note = "فهرست دیجی‌کالا کامل دریافت نشد." if report["errors"] else "پیشنهاد شگفت‌انگیز تازه‌ای پیدا نشد."
+            empty = f"<p>{e(note)}</p>"
+            markdown.append(note)
+        for row in advertised:
+            c = row["candidate"]
+            price = f'{fa_money(c["price_toman"])} تومان · {c["discount_percent"]:g}٪ تخفیف'
+            cards.append(f'<article><h2><a href="{e(c["url"])}" rel="noopener noreferrer">{e(c["title"])}</a></h2><p>{e(price)}</p></article>')
+            markdown.extend([f'### {c["title"]}', price, f'خرید: {c["url"]}', ""])
+    elif advertised:
         cards.append('<h2>تخفیف اعلامی دیجی‌کالا — کمترین قیمت بازار تأیید نشده</h2>')
         markdown.extend(['## تخفیف اعلامی دیجی‌کالا', 'کمترین قیمت بازار برای این موارد تأیید نشده است؛ درصدها اعلام دیجی‌کالا هستند.', ''])
         for row in advertised:
@@ -105,13 +120,18 @@ def write_reports(report, destination, timezone):
     if report.get("market_coverage"):
         coverage = f'<p>جست‌وجوی بازار برای {report["market_coverage"]["checked"]} کالا · <a href="market-discovery.json">جزئیات کشف بازار و دلایل رد فروشنده‌ها</a></p>'
     banner = '<p class="warning">این گزارش با دادهٔ ساختگی برای نمایش ساخته شده و پیشنهاد خرید نیست.</p>' if report["demo"] else ""
-    page = f'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>گزارش تخفیف واقعی</title>
+    totals = (f'{fa_money(len(advertised))} پیشنهاد تازه از {fa_money(report["candidate_count"])} پیشنهاد فعال · قیمت و درصد تخفیف طبق اعلام دیجی‌کالاست.'
+              if daily_amazing else f'{len(rows)} پیشنهاد تأییدشده و {len(advertised)} تخفیف اعلامی از {report["candidate_count"]} کالا · سقف گزارش {report["max_items"]} کالا')
+    footer = ("قیمت و موجودی نهایی را در دیجی‌کالا بررسی کنید." if daily_amazing else
+              "قیمت‌ها تضمین ارزان‌ترین بودن در کل بازار نیستند. مدل و گارانتی فقط بین منابع پیکربندی‌شده مقایسه شده‌اند. پیش از خرید، قیمت سبد و موجودی را بررسی کنید.")
+    audit_section = "" if daily_amazing else f'<details><summary>موارد تأییدنشده و حذف‌شده</summary><div class="table-wrap"><table><thead><tr><th>کالا</th><th>دلیل</th></tr></thead><tbody>{audit}</tbody></table></div></details>'
+    page = f'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(heading)}</title>
 <style>body{{margin:0;background:#f8fafc;color:#0f172a;font-family:Tahoma,Arial,sans-serif;line-height:1.9}}main{{max-width:960px;margin:auto;padding:32px 20px}}h1,h2{{text-wrap:balance}}h1{{font-size:28px}}h2{{font-size:19px}}p{{text-wrap:pretty}}a{{color:#047857}}a:focus-visible,summary:focus-visible{{outline:3px solid #047857;outline-offset:4px}}article{{background:white;border:1px solid #e2e8f0;border-radius:8px;padding:24px;margin:20px 0}}.price{{font-size:26px;font-weight:bold;font-variant-numeric:tabular-nums}}small{{font-size:14px}}.saving{{color:#047857;font-weight:bold}}.warning{{background:#fef3c7;padding:16px;color:#78350f}}summary{{cursor:pointer;padding:8px 0}}table{{width:100%;border-collapse:collapse}}td,th{{border-bottom:1px solid #e2e8f0;text-align:right;padding:12px}}.table-wrap{{overflow:auto}}footer{{margin-top:30px;color:#475569}}@media(max-width:600px){{main{{padding:20px 12px}}article{{padding:16px}}}}</style></head><body><main>
 {banner}<h1>{e(heading)}</h1><p>بررسی: {e(when)} ({e(timezone)}) · فاصلهٔ بررسی: {report['interval_hours']} ساعت</p>
-<p>{len(rows)} پیشنهاد تأییدشده و {len(advertised)} تخفیف اعلامی از {report['candidate_count']} کالا · سقف گزارش {report['max_items']} کالا</p>
-{coverage}{''.join(cards) or empty}<details><summary>موارد تأییدنشده و حذف‌شده</summary><div class="table-wrap"><table><thead><tr><th>کالا</th><th>دلیل</th></tr></thead><tbody>{audit}</tbody></table></div></details>
+<p>{e(totals)}</p>
+{coverage}{''.join(cards) or empty}{audit_section}
 <details {'open' if errors else ''}><summary>وضعیت دریافت داده ({len(report['errors'])} خطا)</summary><ul>{errors}</ul></details>
-<footer>قیمت‌ها تضمین ارزان‌ترین بودن در کل بازار نیستند. مدل و گارانتی فقط بین منابع پیکربندی‌شده مقایسه شده‌اند. پیش از خرید، قیمت سبد و موجودی را بررسی کنید.</footer></main></body></html>'''
+<footer>{e(footer)}</footer></main></body></html>'''
     payloads = {"latest.json": json.dumps(report, ensure_ascii=False, indent=2), "index.html": page, "latest.md": "\n".join(markdown)}
     for name, content in payloads.items():
         temporary = destination / (name + ".tmp")
