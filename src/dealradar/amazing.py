@@ -1,6 +1,7 @@
 """Publish a daily file of new, active offers from Digikala's Amazing feed."""
 
 import datetime as dt
+import http.client
 import json
 import os
 import time
@@ -67,7 +68,7 @@ def collect_amazing():
                         offers.setdefault(row["candidate"]["product_key"], row)
                 except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
                     errors.append("Digikala Amazing product has invalid listing data")
-        except (RuntimeError, ValueError, KeyError, TypeError, AttributeError) as error:
+        except (RuntimeError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError) as error:
             errors.append(f"Digikala Amazing page {page}: {error}")
             if page == 1 or any(f"HTTP {code}" in str(error) for code in (403, 429, 490)):
                 break
@@ -148,7 +149,7 @@ def publish_document(report, memory, config, document, *, opener=None):
             if 400 <= error.code < 500 and error.code != 408:
                 memory.clear_attempt(rows)
             break
-        except (OSError, ValueError, AttributeError):
+        except (OSError, http.client.HTTPException, ValueError, AttributeError):
             # A response can be lost after acceptance. Keep the pending receipt
             # to avoid sending the same file's products again on the next run.
             break
