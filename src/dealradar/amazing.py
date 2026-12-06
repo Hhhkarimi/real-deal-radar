@@ -197,6 +197,7 @@ def run_daily(config, *, send=True):
         memory = HuntMemory(history, channel_key(config))
         seen = previously_sent(memory)
         new = [row for row in active if row["candidate"]["product_key"] not in seen]
+        new.sort(key=lambda row: row["candidate"]["discount_percent"], reverse=True)
         coverage.update(active=len(active), already_seen=len(active) - len(new), new=len(new))
         report = dict(generated_at=now.isoformat(), interval_hours=24, max_items=len(new),
                       candidate_count=len(active), demo=False, daily_amazing=True, amazing_coverage=coverage,

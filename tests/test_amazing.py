@@ -65,6 +65,18 @@ class DailyAmazingTests(unittest.TestCase):
         telegram.assert_not_called()
         self.assertTrue((self.config["_base"] / "output" / "index.html").is_file())
 
+    def test_daily_outputs_order_new_offers_by_descending_discount(self):
+        report, telegram = self.run_with([product(1, discount=8), product(3, discount=41.5)],
+                                         [product(2, discount=65)])
+        self.assertEqual([row["candidate"]["discount_percent"] for row in report["advertised_offers"]],
+                         [65, 41.5, 8])
+        destination = self.config["_base"] / "output"
+        outputs = [(destination / name).read_bytes() for name in ("index.html", "latest.md", "latest.json")]
+        outputs.append(telegram.call_args.args[0].data)
+        for output in outputs:
+            self.assertLess(output.index(b"dkp-2/"), output.index(b"dkp-3/"))
+            self.assertLess(output.index(b"dkp-3/"), output.index(b"dkp-1/"))
+
     def test_old_showcase_delivery_is_recognized_across_a_variant_change(self):
         history = History(self.config["_base"] / self.config["database"])
         historical = dict(product_key="dkp:1", variant_key="blue", warranty_key="standard")
